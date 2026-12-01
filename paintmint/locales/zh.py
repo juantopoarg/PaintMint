@@ -563,3 +563,5 @@ T = {' copy': ' 副本',
 T["Resize selection"] = "调整选区大小"
 
 T["Scale selection"] = "缩放选区内容"
+
+T["Rotate selection"] = "旋转选区"

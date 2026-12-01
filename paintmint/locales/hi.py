@@ -660,3 +660,5 @@ T = {' copy': ' प्रति',
 T["Resize selection"] = "चयन का आकार बदलें"
 
 T["Scale selection"] = "चयन को स्केल करें"
+
+T["Rotate selection"] = "चयन घुमाएँ"

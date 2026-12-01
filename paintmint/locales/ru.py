@@ -639,3 +639,5 @@ T = {' copy': ' копия',
 T["Resize selection"] = "Изменить размер выделения"
 
 T["Scale selection"] = "Масштабировать выделение"
+
+T["Rotate selection"] = "Повернуть выделение"

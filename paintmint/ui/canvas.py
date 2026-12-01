@@ -28,6 +28,7 @@ class CanvasView(QAbstractScrollArea):
     zoom_changed = pyqtSignal(float)
     message = pyqtSignal(str)           # avisos no modales (barra de estado)
     error = pyqtSignal(object)          # excepciones inesperadas -> diálogo
+    text_edit_requested = pyqtSignal(object)   # doble clic sobre una capa de texto
     tool_finished = pyqtSignal()        # un gesto de herramienta terminó
     selection_changed = pyqtSignal()
 
@@ -313,6 +314,14 @@ class CanvasView(QAbstractScrollArea):
     def mouseDoubleClickEvent(self, e):
         if e.button() == Qt.LeftButton and any(t.pending for t in self.tools.values()):
             self.finish_pending()
+        elif e.button() == Qt.LeftButton and self.tool_key != "text":
+            from ..tools.text import TextTool
+            x, y = self.to_image(e.pos())
+            layer = TextTool.hit_layer(self.session.doc, x, y)
+            if layer is not None:
+                self.text_edit_requested.emit(layer)
+            else:
+                super().mouseDoubleClickEvent(e)
         else:
             super().mouseDoubleClickEvent(e)
 

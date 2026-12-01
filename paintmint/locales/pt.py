@@ -658,3 +658,5 @@ T = {' copy': ' cópia',
 T["Resize selection"] = "Redimensionar seleção"
 
 T["Scale selection"] = "Dimensionar seleção"
+
+T["Rotate selection"] = "Girar seleção"

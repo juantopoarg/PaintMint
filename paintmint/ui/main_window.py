@@ -316,6 +316,8 @@ class MainWindow(QMainWindow):
         tb.addActions([self.a_undo, self.a_redo])
         tb.addSeparator()
         tb.addActions([self.a_cut, self.a_copy, self.a_paste])
+        tb.addSeparator()
+        tb.addAction(self.a_crop)                  # ajusta el lienzo a la selección
         self.addToolBar(Qt.TopToolBarArea, tb)
         self.options_bar = ToolOptionsBar(self.options, self)
         self.options_bar.setObjectName("tb_options")
@@ -396,6 +398,8 @@ class MainWindow(QMainWindow):
         view.error.connect(lambda exc: show_error(self, exc))
         view.tool_finished.connect(self._tool_finished)
         view.selection_changed.connect(self._update_status)
+        view.selection_changed.connect(self._update_actions)
+        view.text_edit_requested.connect(self._edit_text_layer)
         session.history.listeners.append(self._update_actions)
         session.history.listeners.append(self._update_titles)
         name = title or (os.path.basename(doc.path) if doc.path else tr('Untitled'))
@@ -421,7 +425,19 @@ class MainWindow(QMainWindow):
         if self.tool_key == "text" and s is not None and s.active_layer.is_text:
             self.text_panel.sync()
             self.text_dock.raise_()
-            self.text_panel.focus_editor()
+            # texto nuevo (aún el de ejemplo): se selecciona para escribir encima; texto existente: cursor al final
+            self.text_panel.focus_editor(select_all=s.active_layer.text.text == tr('Text'))
+
+    def _edit_text_layer(self, layer):
+        """Doble clic sobre un texto con cualquier herramienta: pasa a la herramienta Texto y lo edita."""
+        s = self.current_session()
+        if s is None or layer not in s.doc.layers:
+            return
+        s.doc.set_active(s.doc.index_of(layer))
+        self.select_tool("text")
+        self.text_panel.sync()
+        self.text_dock.raise_()
+        self.text_panel.focus_editor(select_all=False)
 
     def _options_changed(self):
         pass  # los paneles se sincronizan solos mediante sus propios oyentes
@@ -457,6 +473,7 @@ class MainWindow(QMainWindow):
                   self.a_l_down, self.a_l_fh, self.a_l_fv, self.a_l_raster, self.a_l_props, self.a_via_copy, self.a_via_cut,
                   *self.effect_actions.values()):
             a.setEnabled(has)
+        self.a_crop.setEnabled(has and s.doc.selection.active)      # solo con una selección activa
 
     def _on_cursor(self, x, y):
         self.pos_label.setText(f"{int(x)}, {int(y)} px")

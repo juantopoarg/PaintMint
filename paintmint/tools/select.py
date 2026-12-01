@@ -126,6 +126,7 @@ class MoveSelectedTool(Tool):
         self.start = None
         self.orig_mask = None
         self.last_delta = (0, 0)
+        self.rotating, self.last_angle, self.box, self.center, self.start_angle = False, 0.0, None, None, 0.0
 
     def press(self, ctx, x, y, button="primary", mods=NO_MODS):
         self.require_drawable(ctx)
@@ -133,6 +134,17 @@ class MoveSelectedTool(Tool):
         sel = ctx.session.doc.selection
         self.orig_mask = None if sel.mask is None else sel.mask.copy()
         self.start, self.last_delta = (x, y), (0, 0)
+        self.rotating = button == "secondary"          # clic derecho: girar (como Paint.NET); izquierdo: mover
+        self.last_angle = 0.0
+        if self.rotating:
+            H, W = self.handle.snapshot.shape[:2]
+            if self.orig_mask is not None:
+                rows, cols = np.flatnonzero(self.orig_mask.any(axis=1)), np.flatnonzero(self.orig_mask.any(axis=0))
+                self.box = (int(cols[0]), int(rows[0]), int(cols[-1]) + 1, int(rows[-1]) + 1)
+            else:
+                self.box = (0, 0, W, H)
+            self.center = ((self.box[0] + self.box[2]) / 2.0, (self.box[1] + self.box[3]) / 2.0)
+            self.start_angle = math.atan2(y - self.center[1], x - self.center[0])
 
     def _render(self, ctx, dx, dy):
         h, doc = self.handle, ctx.session.doc
@@ -170,8 +182,56 @@ class MoveSelectedTool(Tool):
             doc.selection.mask = shift_array(self.orig_mask, dx, dy)
             doc.emit("selection")
 
+    def _render_rotated(self, ctx, angle):
+        """Gira el contenido seleccionado ``angle`` grados (sentido horario en pantalla) alrededor de su centro."""
+        from PIL import Image
+        h, doc = self.handle, ctx.session.doc
+        H, W = h.snapshot.shape[:2]
+        bx0, by0, bx1, by1 = self.box
+        src = h.snapshot[by0:by1, bx0:bx1].copy()
+        if self.orig_mask is not None:
+            src[..., 3] = (src[..., 3].astype(np.uint16) * self.orig_mask[by0:by1, bx0:bx1] // 255).astype(np.uint8)
+            mimg = Image.fromarray(np.ascontiguousarray(self.orig_mask[by0:by1, bx0:bx1]))
+        else:
+            mimg = Image.fromarray(np.full(src.shape[:2], 255, np.uint8))
+        img = Image.fromarray(np.ascontiguousarray(src), "RGBA").convert("RGBa")
+        rot = np.asarray(img.rotate(-angle, resample=Image.BICUBIC, expand=True).convert("RGBA"))
+        rmask = np.asarray(mimg.rotate(-angle, resample=Image.BILINEAR, expand=True))
+        rh, rw = rot.shape[:2]
+        ox, oy = int(round(self.center[0] - rw / 2.0)), int(round(self.center[1] - rh / 2.0))
+        union = raster.union_rect(self.box, raster.clip_rect((ox, oy, ox + rw, oy + rh), W, H))
+        ux0, uy0, ux1, uy1 = union
+        block = h.snapshot[uy0:uy1, ux0:ux1].copy()
+        if self.orig_mask is None:
+            block[...] = 0
+        else:
+            block = raster.lerp_premult(block, np.zeros_like(block),
+                                        self.orig_mask[uy0:uy1, ux0:ux1].astype(np.float32) / 255.0)
+        cx0, cy0, cx1, cy1 = max(ox, 0), max(oy, 0), min(ox + rw, W), min(oy + rh, H)
+        new_mask = np.zeros((H, W), np.uint8)
+        if cx1 > cx0 and cy1 > cy0:
+            part = rot[cy0 - oy:cy1 - oy, cx0 - ox:cx1 - ox]
+            reg = block[cy0 - uy0:cy1 - uy0, cx0 - ux0:cx1 - ux0]
+            block[cy0 - uy0:cy1 - uy0, cx0 - ux0:cx1 - ux0] = raster.over(
+                reg, part[..., :3], part[..., 3].astype(np.float32) / 255.0)
+            new_mask[cy0:cy1, cx0:cx1] = rmask[cy0 - oy:cy1 - oy, cx0 - ox:cx1 - ox]
+        h.reset()
+        h.write(union, block, clip=False)
+        if self.orig_mask is not None:
+            doc.selection.mask = new_mask if new_mask.any() else None
+            doc.emit("selection")
+
     def move(self, ctx, x, y, mods=NO_MODS):
         if self.handle is None:
+            return
+        if self.rotating:
+            ang = math.degrees(math.atan2(y - self.center[1], x - self.center[0]) - self.start_angle)
+            ang = (ang + 180.0) % 360.0 - 180.0
+            if "shift" in mods:
+                ang = round(ang / 15.0) * 15.0          # Mayús: pasos de 15°
+            if abs(ang - self.last_angle) > 1e-6:
+                self.last_angle = ang
+                self._render_rotated(ctx, ang)
             return
         dx, dy = int(round(x - self.start[0])), int(round(y - self.start[1]))
         if (dx, dy) != self.last_delta:
@@ -184,10 +244,12 @@ class MoveSelectedTool(Tool):
         self.move(ctx, x, y, mods)
         doc = ctx.session.doc
         extra = None
-        if self.orig_mask is not None and self.last_delta != (0, 0):
+        moved = self.last_angle != 0.0 if self.rotating else self.last_delta != (0, 0)
+        if self.orig_mask is not None and moved:
             now = doc.selection.mask
             extra = [C.SelectionCommand(self.orig_mask, None if now is None else now.copy())]
-        if not self.handle.commit(tr('Move selection'), extra=extra) and self.orig_mask is not None:
+        label = tr('Rotate selection') if self.rotating else tr('Move selection')
+        if not self.handle.commit(label, extra=extra) and self.orig_mask is not None:
             doc.selection.mask = self.orig_mask   # no hubo cambio real de píxeles
             doc.emit("selection")
         self.handle = None

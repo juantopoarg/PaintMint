@@ -504,9 +504,19 @@ class TextPanel(QWidget):
         finally:
             self._busy = False
 
-    def focus_editor(self):
-        self.edit.setFocus()
-        self.edit.selectAll()
+    def focus_editor(self, select_all=True):
+        """Da el foco de teclado al cuadro de texto (también activando la ventana flotante del panel)."""
+        win = self.window()
+        if win is not None and win.isVisible():
+            win.activateWindow()
+            win.raise_()
+        self.edit.setFocus(Qt.OtherFocusReason)
+        if select_all:
+            self.edit.selectAll()
+        else:
+            c = self.edit.textCursor()
+            c.movePosition(c.End)
+            self.edit.setTextCursor(c)
 
     def _spec_from_controls(self, base: TextSpec) -> TextSpec:
         spec = base.copy()

@@ -852,3 +852,74 @@ def test_scaling_down_and_hidden_layer_error(win):
     from paintmint.core.errors import InvalidOperationError
     with pytest.raises(InvalidOperationError):
         view.session.scale_selection_content((0, 0, 30, 30))
+
+
+# ---------------------------------------------------------------- v1.4.0
+def _right_drag(view, pts):
+    from PyQt5.QtGui import QMouseEvent
+    from PyQt5.QtCore import QEvent, QPointF
+    vp = view.viewport()
+    QTest.mousePress(vp, Qt.RightButton, Qt.NoModifier, screen_pos(view, *pts[0]))
+    for p in pts[1:]:
+        view.mouseMoveEvent(QMouseEvent(QEvent.MouseMove, QPointF(screen_pos(view, *p)), Qt.RightButton, Qt.RightButton, Qt.NoModifier))
+    QTest.mouseRelease(vp, Qt.RightButton, Qt.NoModifier, screen_pos(view, *pts[-1]))
+
+
+def test_crop_button_is_in_the_toolbar_and_follows_the_selection(win):
+    tb = win.findChild(type(win.options_bar).__mro__[1], "tb_file")
+    assert win.a_crop in tb.actions()
+    view = win.add_document(Document(120, 90))
+    assert not win.a_crop.isEnabled()
+    view.session.select_rect(10, 20, 70, 60)
+    assert win.a_crop.isEnabled()
+    win.a_crop.trigger()
+    assert (view.session.doc.width, view.session.doc.height) == (60, 40)
+    assert not win.a_crop.isEnabled()
+
+
+def test_left_drag_moves_and_right_drag_rotates_the_selection(win):
+    view = win.add_document(Document(300, 300))
+    view.set_zoom(1.0)
+    doc = view.session.doc
+    doc.active_layer.pixels[40:80, 60:180] = (255, 0, 0, 255)               # rectángulo rojo 120×40
+    view.session.select_rect(60, 40, 180, 80)
+    win.select_tool("move")
+    drag(view, [(120, 60), (120, 160)])                                      # izquierdo: mover 100 px abajo
+    assert doc.selection.bbox() == (60, 140, 180, 180)
+    assert (doc.active_layer.pixels[145:175, 70:170] == (255, 0, 0, 255)).all()
+    cx, cy = 120, 160
+    _right_drag(view, [(cx + 60, cy), (cx, cy + 60)])                        # derecho: girar 90° en sentido horario
+    x0, y0, x1, y1 = doc.selection.bbox()
+    assert abs((x1 - x0) - 40) <= 3 and abs((y1 - y0) - 120) <= 3            # ahora es vertical
+    px = doc.active_layer.pixels
+    assert (px[110:210, 120] == (255, 0, 0, 255)).all()                      # contenido girado, no solo el contorno
+    assert tuple(px[160, 70]) != (255, 0, 0, 255)                            # la zona horizontal ya no está
+    assert view.session.history.undo_label == "Rotate selection"
+    view.session.undo()
+    assert doc.selection.bbox() == (60, 140, 180, 180)
+
+
+def test_double_click_on_text_with_another_tool_opens_the_text_editor(win):
+    view = win.add_document(Document(200, 100))
+    view.set_zoom(1.0)
+    win.select_tool("text")
+    drag(view, [(20, 20), (20, 20)])
+    layer = view.session.doc.active_layer
+    assert layer.is_text
+    win.select_tool("select_rect")
+    view.text_edit_requested.emit(layer)
+    assert win.tool_key == "text" and win.text_dock.isVisible()
+    assert win.text_panel.edit.toPlainText() == layer.text.text
+
+
+def test_creating_text_gives_keyboard_focus_to_the_editor_so_typing_works(win):
+    from PyQt5.QtWidgets import QApplication
+    view = win.add_document(Document(200, 100))
+    view.set_zoom(1.0)
+    win.select_tool("text")
+    drag(view, [(20, 20), (20, 20)])
+    edit = win.text_panel.edit
+    assert edit.hasFocus() or QApplication.focusWidget() is edit
+    QTest.keyClicks(edit, "Hola s b")                                        # letras que son atajos de herramientas
+    assert win.tool_key == "text"
+    assert view.session.doc.active_layer.text.text.endswith("Hola s b")
