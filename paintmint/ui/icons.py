@@ -198,3 +198,21 @@ def option_icon(group: str, value: str, w: int = 46, h: int = 20, ink: QColor = 
         p.drawEllipse(QRectF(w / 2.0 - 3, 3, 14, 14))
     p.end()
     return QIcon(pm)
+
+
+def crop_icon(size: int = 24, ink: QColor = None) -> QIcon:
+    """Icono de «recortar»: dos escuadras desplazadas (marcas de recorte)."""
+    pm = QPixmap(size, size)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.scale(size / 32.0, size / 32.0)
+    if ink is None:
+        ink = QApplication.palette().color(QPalette.ButtonText)
+    pen = QPen(ink, 3.4, Qt.SolidLine, Qt.FlatCap, Qt.MiterJoin)
+    p.setPen(pen)
+    p.setBrush(Qt.NoBrush)
+    p.drawPolyline(QPolygonF([QPointF(10, 2), QPointF(10, 22), QPointF(30, 22)]))
+    p.drawPolyline(QPolygonF([QPointF(2, 10), QPointF(22, 10), QPointF(22, 30)]))
+    p.end()
+    return QIcon(pm)

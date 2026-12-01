@@ -867,7 +867,8 @@ def _right_drag(view, pts):
 
 def test_crop_button_is_in_the_toolbar_and_follows_the_selection(win):
     tb = win.findChild(type(win.options_bar).__mro__[1], "tb_file")
-    assert win.a_crop in tb.actions()
+    assert win.crop_button in [w for w in tb.findChildren(QtWidgets.QToolButton)] and win.crop_button.defaultAction() is win.a_crop
+    assert not win.a_crop.icon().isNull() and win.crop_button.toolButtonStyle() == Qt.ToolButtonIconOnly
     view = win.add_document(Document(120, 90))
     assert not win.a_crop.isEnabled()
     view.session.select_rect(10, 20, 70, 60)

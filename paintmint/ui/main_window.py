@@ -21,7 +21,7 @@ from ..effects import GROUPS, REGISTRY
 from ..tools import ToolOptions, create_tools
 from .canvas import CanvasView
 from .dialogs import CanvasSizeDialog, EffectDialog, LayerPropertiesDialog, NewImageDialog, ResizeDialog
-from .icons import tool_icon
+from .icons import tool_icon, crop_icon
 from .about import AboutDialog
 from .docks import QWIDGETSIZE_MAX,  is_collapsed, set_collapsed, setup_dock, wrap_scroll
 from .update_ui import UpdateController
@@ -317,7 +317,14 @@ class MainWindow(QMainWindow):
         tb.addSeparator()
         tb.addActions([self.a_cut, self.a_copy, self.a_paste])
         tb.addSeparator()
-        tb.addAction(self.a_crop)                  # ajusta el lienzo a la selección
+        self.a_crop.setIcon(crop_icon(24))
+        self.crop_button = QToolButton()           # botón con icono (marcas de recorte) para ajustar el lienzo a la selección
+        self.crop_button.setDefaultAction(self.a_crop)
+        self.crop_button.setToolButtonStyle(Qt.ToolButtonIconOnly)
+        self.crop_button.setIconSize(QSize(22, 22))
+        self.crop_button.setAutoRaise(True)
+        self.a_crop.setToolTip(tr('Crop to selection'))
+        tb.addWidget(self.crop_button)
         self.addToolBar(Qt.TopToolBarArea, tb)
         self.options_bar = ToolOptionsBar(self.options, self)
         self.options_bar.setObjectName("tb_options")
